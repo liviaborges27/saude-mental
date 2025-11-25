@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>WellMind — Avaliação Anônima</title>
+
+  <!-- Tailwind (CDN) + Chart.js -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+
+  <style>
+    :root{
+      --bg-dark:#07080c; --panel:rgba(255,255,255,0.03); --blue-1:#3b82f6; --blue-2:#1e40af;
+      --glass-border:rgba(255,255,255,0.06);
+      --text-light:#e6eef9; --muted:#9aa7bd;
+    }
+    [data-theme="light"]{
+      --bg-dark:#f6f8fb; --panel:#fff; --glass-border:rgba(14,22,39,0.06);
+      --text-light:#071026; --muted:#475569;
+    }
+
+    html,body{height:100%}
+    body{
+      background:linear-gradient(180deg,var(--bg-dark),#0b1220);
+      font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,"Helvetica Neue",Arial;
+      color:var(--text-light);
+    }
+    .glass{
+      background:var(--panel);
+      border:1px solid var(--glass-border);
+      backdrop-filter:blur(10px);
+      border-radius:14px;
+      padding:18px;
+      box-shadow:0 8px 30px rgba(2,6,23,0.5);
+    }
+    .btn-blue{
+      background:linear-gradient(90deg,var(--blue-1),var(--blue-2));
+      color:white; font-weight:600;
+      padding:10px 18px; border-radius:10px;
+      transition:all .18s ease;
+    }
+    .btn-blue:hover{ transform:translateY(-3px); box-shadow:0 8px 20px rgba(30,64,175,0.28);}
+    .muted{ color:var(--muted); }
+    label{ font-weight:600; color:var(--text-light); }
+    select,input,textarea{
+      background:#fff;color:#0b1220;border:1px solid #cbd5e1;padding:10px;border-radius:8px;
+    }
+    .progress-wrap{height:10px;background:rgba(255,255,255,0.06);border-radius:999px;overflow:hidden}
+    .progress-bar{height:100%;background:linear-gradient(90deg,var(--blue-1),var(--blue-2));width:0%;transition:width .35s ease;}
+    /* small animations */
+    .fadeIn { animation:fadeIn .35s ease both; }
+    @keyframes fadeIn{ from{opacity:0; transform:translateY(8px)} to{opacity:1; transform:none} }
+    .small { font-size:0.92rem }
+    .pill { border-radius:999px; padding:6px 10px; background:rgba(255,255,255,0.02); display:inline-block }
+    /* responsive */
+    @media (max-width:900px){ .lg\\:flex-row { flex-direction:column; } }
+  </style>
+</head>
+<body data-theme="dark" class="min-h-screen flex items-center justify-center p-6">
+
+<main class="w-full max-w-5xl">
+  <div id="app" class="glass fadeIn"></div>
+</main>
+
+<script>
+/* CONFIG */
+const backendConfig = {
+  enabled: false, // true para enviar centralizado
+  baseUrl: 'http://localhost:3000',
+  // Admin login uses /auth/login (returns token). See backend instructions.
+};
+
+/* STATE */
+let state = { page: 'inicio' }; // inicio, formulario, ajuda, obrigado, dashboard, adminLogin
+const app = document.getElementById('app');
+
+/* HELPERS */
+function saveLocal(data){
+  const key='wellmind_entries_v1';
+  const arr = JSON.parse(localStorage.getItem(key) || '[]');
+  arr.push(data);
+  localStorage.setItem(key, JSON.stringify(arr));
+}
+function getLocalAll(){ return JSON.parse(localStorage.getItem('wellmind_entries_v1') || '[]'); }
+function setTheme(t){ document.body.setAttribute('data-theme', t); localStorage.setItem('theme', t); }
+function getTheme(){ return localStorage.getItem('theme') || 'dark'; }
+
+/* UI RENDERS */
+function render(){ if(state.page==='inicio') return renderInicio();
+  if(state.page==='formulario') return renderFormulario();
+  if(state.page==='ajuda') return renderAjuda();
+  if(state.page==='obrigado') return renderObrigado();
+  if(state.page==='dashboard') return renderDashboard();
+  if(state.page==='adminLogin') return renderAdminLogin();
+}
+
+/* INICIO */
+function renderInicio(){
+  const theme=getTheme();
+  document.body.setAttribute('data-theme', theme);
+  app.innerHTML = `
+    <div class="lg:flex lg:flex-row gap-6 items-center">
+      <div class="flex-1">
+        <h1 class="text-3xl font-bold mb-2"><span class="pill" style="background:linear-gradient(90deg,var(--blue-1),var(--blue-2));color:white;padding:6px 10px;border-radius:8px">WellMind</span> — Avaliação Anônima</h1>
+        <p class="muted small mb-4">Avaliação breve e 100% anônima. Suas respostas ajudam a empresa a mapear bem-estar — sem identificação pessoal.</p>
+        <ul class="muted list-disc pl-5 mb-6 small">
+          <li>Leva ~2 minutos</li>
+          <li>Respostas agregadas e anônimas</li>
+          <li>Se precisar, acione a área de ajuda</li>
+        </ul>
+        <div class="flex gap-3">
+          <button id="startBtn" class="btn-blue">Iniciar Avaliação</button>
+          <button id="helpBtn" class="px-4 py-2 rounded-md border border-gray-400 muted">Preciso de Ajuda</button>
+          <button id="themeBtn" class="px-3 py-2 rounded-md border border-gray-400 muted small">${theme==='dark'?'🌙 Escuro':'☀️ Claro'}</button>
+        </div>
+        <div class="mt-4 muted small">Se você é gestor: <button id="adminBtn" class="text-blue-300 underline">Entrar no painel</button></div>
+      </div>
+
+      <div class="w-full lg:w-80 p-4 glass rounded-md">
+        <h3 class="text-lg font-semibold mb-2">Privacidade</h3>
+        <p class="muted small">Este protótipo guarda dados no navegador por padrão. Ative integração para enviar ao servidor com segurança.</p>
+        <div class="mt-3 small">
+          <b class="muted">Integração:</b> <span class="small">${backendConfig.enabled? '🔗 Backend ativo':'⚠️ Local only'}</span>
+        </div>
+      </div>
+    </div>
+  `;
+  document.getElementById('startBtn').onclick = ()=>{ state.page='formulario'; render(); };
+  document.getElementById('helpBtn').onclick = ()=>{ state.page='ajuda'; render(); };
+  document.getElementById('themeBtn').onclick = ()=>{
+    const current=getTheme(); const next = current==='dark'?'light':'dark'; setTheme(next); document.getElementById('themeBtn').textContent = next==='dark'?'🌙 Escuro':'☀️ Claro'; document.body.setAttribute('data-theme', next);
+  };
+  document.getElementById('adminBtn').onclick = ()=>{ state.page='adminLogin'; render(); };
+}
+
+/* FORMULÁRIO */
+function renderFormulario(){
+  const totalQuestions = 10; // used for progress (approx)
+  app.innerHTML = `
+    <div>
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-2xl font-bold">Avaliação de Bem-Estar <span class="muted small">— anônima</span></h2>
+        <div class="w-48">
+          <div class="progress-wrap"><div id="prog" class="progress-bar" style="width:0%"></div></div>
+          <div class="small muted mt-1" id="progText">0 / ${totalQuestions}</div>
+        </div>
+      </div>
+
+      <div class="form-card">
+        <form id="survey" class="grid gap-4">
+          <div class="grid lg:grid-cols-2 gap-4">
+            <label>Setor
+              <select name="sector" required><option value="">-- selecione --</option>
+                <option>Produção</option><option>Qualidade</option><option>Manutenção</option>
+                <option>Logística</option><option>RH</option><option>TI</option><option>Administrativo</option>
+                <option>Outros</option>
+              </select>
+            </label>
+            <label>Jornada de trabalho
+              <select name="shift" required><option value="">-- selecione --</option>
+                <option>4h</option><option>6h</option><option>8h</option><option>12x36</option>
+              </select>
+            </label>
+          </div>
+
+          <label>Como você está se sentindo hoje?
+            <select name="moodToday" required>
+              <option value="">-- selecione --</option>
+              <option>Excelente</option><option>Bem</option><option>Neutro</option>
+              <option>Cansado</option><option>Estressado</option><option>Exausto</option>
+            </select>
+          </label>
+
+          <label>Com que frequência sente cansaço emocional?
+            <select name="freqTired" required>
+              <option value="">-- selecione --</option>
+              <option>Quase nunca</option><option>Raramente</option><option>Às vezes</option>
+              <option>Frequentemente</option><option>Quase sempre</option>
+            </select>
+          </label>
+
+          <!-- 5 adicionais + 1 extra para profundidade -->
+          <label>1) Sua carga de trabalho é equilibrada?
+            <select name="q1" required><option value="">-- selecione --</option><option>Sim</option><option>Às vezes</option><option>Não</option></select>
+          </label>
+          <label>2) Nas últimas 2 semanas, sentiu irritação ou desmotivação?
+            <select name="q2" required><option value="">-- selecione --</option><option>Nunca</option><option>Raramente</option><option>Frequentemente</option><option>Quase sempre</option></select>
+          </label>
+          <label>3) Recebe apoio de colegas/gestão?
+            <select name="q3" required><option value="">-- selecione --</option><option>Sim</option><option>Parcialmente</option><option>Não</option></select>
+          </label>
+          <label>4) Como avalia sua qualidade de sono?
+            <select name="q4" required><option value="">-- selecione --</option><option>Ótima</option><option>Boa</option><option>Regular</option><option>Ruim</option></select>
+          </label>
+          <label>5) Consegue equilibrar vida pessoal e trabalho?
+            <select name="q5" required><option value="">-- selecione --</option><option>Sim</option><option>Às vezes</option><option>Não</option></select>
+          </label>
+          <label>6) Com que frequência tem pensamentos ansiosos no trabalho?
+            <select name="q6" required><option value="">-- selecione --</option><option>Nunca</option><option>Raramente</option><option>Frequentemente</option><option>Quase sempre</option></select>
+          </label>
+
+          <label>Comentário opcional (anônimo)
+            <textarea name="comment" rows="3" placeholder="Se quiser, escreva algo"></textarea>
+          </label>
+
+          <div class="flex gap-3 mt-2">
+            <button id="submitBtn" type="submit" class="btn-blue">Enviar</button>
+            <button id="needHelp" type="button" class="px-4 py-2 rounded-md border border-gray-400 muted">Preciso de Ajuda</button>
+            <button id="cancel" type="button" class="px-4 py-2 rounded-md border border-gray-400 muted">Cancelar</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  `;
+  // progress logic
+  const fields = Array.from(app.querySelectorAll('select, textarea'));
+  function updateProg(){
+    const filled = fields.filter(f=>f.value && f.value!=='').length;
+    const total = fields.length;
+    const pct = Math.round((filled/total)*100);
+    document.getElementById('prog').style.width = pct + '%';
+    document.getElementById('progText').textContent = `${filled} / ${total}`;
+  }
+  fields.forEach(f=>f.addEventListener('change', updateProg));
+  updateProg();
+
+  document.getElementById('needHelp').onclick = ()=>{ state.page='ajuda'; render(); };
+  document.getElementById('cancel').onclick = ()=>{ state.page='inicio'; render(); };
+
+  const form = document.getElementById('survey');
+  form.onsubmit = async (e)=>{
+    e.preventDefault();
+    // basic validation highlight
+    let ok=true;
+    const selects = form.querySelectorAll('select[required]');
+    selects.forEach(s=>{
+      if(!s.value){ s.style.outline='2px solid rgba(220,38,38,0.9)'; ok=false; }
+      else s.style.outline='';
+    });
+    if(!ok) return window.scrollTo({top:0,behavior:'smooth'});
+    const data = Object.fromEntries(new FormData(form).entries());
+    data.time = new Date().toISOString();
+    // save locally
+    saveLocal(data);
+    // send to backend if enabled
+    if(backendConfig.enabled){
+      try{
+        // if admin token stored
+        const token = localStorage.getItem('wellmind_admin_token') || '';
+        await fetch(backendConfig.baseUrl + '/responses', {
+          method:'POST',
+          headers:{'Content-Type':'application/json', Authorization: token?('Bearer '+token):''},
+          body: JSON.stringify(data)
+        });
+      }catch(err){ console.warn('envio falhou', err); }
+    }
+    state.page='obrigado'; render();
+  };
+}
+
+/* HELP */
+function renderAjuda(){
+  app.innerHTML = `
+    <div>
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-2xl font-bold">Ajuda e Orientações</h2>
+        <button id="backFromHelp" class="px-3 py-1 rounded-md border border-gray-400 muted">Voltar</button>
+      </div>
+      <div class="space-y-4 muted small">
+        <p>Se sente sinais de esgotamento, experimente:</p>
+        <ul class="list-disc pl-5">
+          <li>Faça pequenas pausas a cada 60-90min</li>
+          <li>Respire 4-4-4 (inspire 4s, segura 4s, expire 4s)</li>
+          <li>Converse com alguém de confiança / RH</li>
+          <li>Procure suporte profissional se necessário</li>
+        </ul>
+        <p>Recursos internos: <br><b class="muted">RH:</b> (xx) xxxx-xxxx • <b class="muted">Linha apoio:</b> 0800-000-000</p>
+        <div class="flex gap-3 mt-4">
+          <button id="backToForm" class="btn-blue">Voltar ao formulário</button>
+          <button id="startOver" class="px-4 py-2 rounded-md border border-gray-400 muted">Voltar ao início</button>
+        </div>
+      </div>
+    </div>
+  `;
+  document.getElementById('backFromHelp').onclick = ()=>{ state.page='formulario'; render(); };
+  document.getElementById('backToForm').onclick = ()=>{ state.page='formulario'; render(); };
+  document.getElementById('startOver').onclick = ()=>{ state.page='inicio'; render(); };
+}
+
+/* OBRIGADO */
+function renderObrigado(){
+  app.innerHTML = `
+    <div class="text-center">
+      <h2 class="text-2xl font-bold mb-2">Obrigado — resposta registrada</h2>
+      <p class="muted small mb-4">Sua resposta foi registrada de forma anônima.</p>
+      <div class="flex gap-3 justify-center">
+        <button id="new" class="btn-blue">Enviar outra</button>
+        <button id="toStart" class="px-4 py-2 rounded-md border border-gray-400 muted">Voltar ao início</button>
+        <button id="viewDash" class="px-4 py-2 rounded-md border border-gray-400 muted">Ver Dashboard (Admin)</button>
+      </div>
+    </div>
+  `;
+  document.getElementById('new').onclick = ()=>{ state.page='formulario'; render(); };
+  document.getElementById('toStart').onclick = ()=>{ state.page='inicio'; render(); };
+  document.getElementById('viewDash').onclick = ()=>{ state.page='adminLogin'; render(); };
+}
+
+/* ADMIN LOGIN (gera token via backend -> salva token em localStorage) */
+function renderAdminLogin(){
+  app.innerHTML = `
+    <div class="max-w-xl mx-auto">
+      <h2 class="text-2xl font-bold mb-3">Painel Admin — Acesso</h2>
+      <div class="form-card">
+        <label>Chave da empresa (fornecida internamente)
+          <input id="companyKey" class="mt-1" placeholder="company_key_here" />
+        </label>
+        <div class="flex gap-3 mt-4">
+          <button id="loginBtn" class="btn-blue">Entrar</button>
+          <button id="backAdmin" class="px-4 py-2 rounded-md border border-gray-400 muted">Voltar</button>
+        </div>
+        <p class="muted small mt-3">Sem backend ativo? O dashboard mostrará dados locais (apenas no seu navegador).</p>
+      </div>
+    </div>
+  `;
+  document.getElementById('backAdmin').onclick = ()=>{ state.page='inicio'; render(); };
+  document.getElementById('loginBtn').onclick = async ()=>{
+    if(!backendConfig.enabled){ state.page='dashboard'; render(); return; }
+    const key = document.getElementById('companyKey').value.trim();
+    if(!key) return alert('Insira a chave da empresa.');
+    try{
+      const res = await fetch(backendConfig.baseUrl + '/auth/login', {
+        method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ companyKey: key })
+      });
+      if(!res.ok) return alert('Falha no login: verifique a chave.');
+      const body = await res.json();
+      localStorage.setItem('wellmind_admin_token', body.token);
+      state.page='dashboard'; render();
+    }catch(e){ alert('Erro ao conectar ao servidor.'); console.warn(e); }
+  };
+}
+
+/* DASHBOARD (mostra gráficos com Chart.js) */
+function renderDashboard(){
+  app.innerHTML = `
+    <div>
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-2xl font-bold">Dashboard — Respostas (anônimas)</h2>
+        <div class="flex gap-2">
+          <button id="refreshDash" class="px-3 py-1 rounded-md border border-gray-400 muted small">Atualizar</button>
+          <button id="logoutAdmin" class="px-3 py-1 rounded-md border border-gray-400 muted small">Logout</button>
+        </div>
+      </div>
+
+      <div class="grid lg:grid-cols-2 gap-4 mb-4">
+        <div class="glass p-4">
+          <h3 class="font-semibold">Humor (últimos registros)</h3>
+          <canvas id="chartMood" height="140"></canvas>
+        </div>
+        <div class="glass p-4">
+          <h3 class="font-semibold">Frequência de cansaço</h3>
+          <canvas id="chartTired" height="140"></canvas>
+        </div>
+      </div>
+
+      <div class="glass p-4 mb-4">
+        <h3 class="font-semibold mb-2">Resumo</h3>
+        <div id="summary" class="muted small"></div>
+      </div>
+
+      <div class="flex gap-3">
+        <button id="backFromDash" class="px-4 py-2 rounded-md border border-gray-400 muted">Voltar</button>
+        <button id="exportCsv" class="btn-blue">Exportar CSV</button>
+        <button id="clearData" class="px-4 py-2 rounded-md border border-red-500 text-red-400">Limpar dados locais</button>
+      </div>
+    </div>
+  `;
+
+  document.getElementById('backFromDash').onclick = ()=>{ state.page='inicio'; render(); };
+  document.getElementById('logoutAdmin').onclick = ()=>{ localStorage.removeItem('wellmind_admin_token'); alert('Logout realizado'); render(); };
+  document.getElementById('refreshDash').onclick = ()=> loadAndRenderCharts();
+  document.getElementById('exportCsv').onclick = ()=> exportCsv();
+  document.getElementById('clearData').onclick = ()=>{
+    if(!confirm('Excluir todos os registros locais?')) return;
+    localStorage.removeItem('wellmind_entries_v1'); loadAndRenderCharts();
+  };
+
+  loadAndRenderCharts();
+  async function loadAndRenderCharts(){
+    // load from backend if enabled and token present
+    let entries = [];
+    if(backendConfig.enabled){
+      const token = localStorage.getItem('wellmind_admin_token') || '';
+      if(token){
+        try{
+          const res = await fetch(backendConfig.baseUrl + '/responses', { headers:{ Authorization: 'Bearer '+token }});
+          if(res.ok) entries = await res.json();
+        }catch(e){ console.warn('erro fetch backend', e); }
+      }else{
+        // no token -> fallback to local
+        entries = getLocalAll();
+      }
+    } else {
+      entries = getLocalAll();
+    }
+
+    // transform for charts
+    function countBy(key){
+      const map = {};
+      for(const e of entries){
+        const v = e[key] || '—';
+        map[v] = (map[v]||0) + 1;
+      }
+      return map;
+    }
+    const moodCount = countBy('moodToday');
+    const tiredCount = countBy('freqTired');
+
+    // chart mood
+    const ctxMood = document.getElementById('chartMood').getContext('2d');
+    if(window._moodChart) window._moodChart.destroy();
+    window._moodChart = new Chart(ctxMood, { type:'bar',
+      data:{ labels: Object.keys(moodCount), datasets:[{ label:'Registros', data:Object.values(moodCount) }] },
+      options:{ responsive:true }
+    });
+
+    // chart tired
+    const ctxT = document.getElementById('chartTired').getContext('2d');
+    if(window._tiredChart) window._tiredChart.destroy();
+    window._tiredChart = new Chart(ctxT,{ type:'pie',
+      data:{ labels:Object.keys(tiredCount), datasets:[{ data:Object.values(tiredCount) }] },
+      options:{ responsive:true }
+    });
+
+    // summary
+    const total = entries.length;
+    const avgMood = (()=>{ const scores = {'Excelente':5,'Bem':4,'Neutro':3,'Cansado':2,'Estressado':1,'Exausto':0}; let s=0,c=0; for(const r of entries){ if(scores[r.moodToday]!==undefined){ s+=scores[r.moodToday]; c++; } } return c? (s/c).toFixed(2) : '—'; })();
+
+    document.getElementById('summary').innerHTML = `
+      <div><b>Total de registros:</b> ${total}</div>
+      <div><b>Média de humor (0-5):</b> ${avgMood}</div>
+      <div><b>Setores registrados:</b> ${Object.keys(countBy('sector')).join(', ') || '—'}</div>
+    `;
+  }
+}
+
+/* CSV export helper */
+function exportCsv(){
+  const rows = getLocalAll();
+  if(!rows.length) return alert('Sem dados para exportar.');
+  const headers = Object.keys(rows[0]);
+  const csv = [headers.join(',')].concat(rows.map(r => headers.map(h=>`"${(r[h]||'').toString().replace(/"/g,'""')}"`).join(','))).join('\n');
+  const blob = new Blob([csv], {type:'text/csv;charset=utf-8;'});
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a'); a.href = url; a.download = 'wellmind_export.csv'; a.click(); URL.revokeObjectURL(url);
+}
+
+/* init */
+document.addEventListener('DOMContentLoaded', ()=>{ document.body.setAttribute('data-theme', getTheme()); render(); });
+</script>
+</body>
+</html>
